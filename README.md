@@ -1,5 +1,7 @@
 # app-support-site
 
+[![CI](https://github.com/AndiF1208/app-support-site/actions/workflows/ci.yml/badge.svg)](https://github.com/AndiF1208/app-support-site/actions/workflows/ci.yml)
+
 app-support-site is a Python 3 script that generates and publishes an app support page and a privacy policy on GitHub Pages for App Store Connect and Google Play.
 
 ## Why
