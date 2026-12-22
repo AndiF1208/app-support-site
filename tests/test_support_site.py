@@ -177,7 +177,7 @@ class MainFlowTest(unittest.TestCase):
             self.assertEqual(gh.writes(), [])
 
     def test_root_conflicts_refused_before_writes(self):
-        for name in ("index.html", "index.md", ".nojekyll"):
+        for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown", ".nojekyll"):
             gh = FakeGitHub({("GET", "/user"): (200, {"login": "me"}),
                              ("GET", "/repos/me/demo-support"): (200, {"default_branch": "main"}),
                              contents(name): (200, {"sha": "x"})})

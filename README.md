@@ -87,7 +87,7 @@ Replace `<your-user>` with your GitHub username. GitHub deploys asynchronously; 
 
 You can run the same command again to update the pages. Unchanged files are left untouched, and the script creates no empty commits.
 
-If a GitHub API request fails, the script stops and reports the HTTP status. It also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if the repository root contains `index.html`, `index.md` or `.nojekyll` (they would replace the support page or stop `privacy.md` from becoming `privacy.html`).
+If a GitHub API request fails, the script stops and reports the HTTP status. It also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if the repository root contains `index.html`, `index.htm`, `index.md`, `index.markdown`, `privacy.html`, `privacy.markdown` or `.nojekyll` (they would stop `README.md` from becoming the support page or `privacy.md` from becoming `privacy.html`).
 
 ## Customizing the templates
 

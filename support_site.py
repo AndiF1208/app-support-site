@@ -147,9 +147,9 @@ def check_pages(gh: GitHub, owner: str, repo: str, branch: str):
 
 
 def check_root(gh: GitHub, owner: str, repo: str, branch: str) -> None:
-    """Refuse files that would replace README.md as the home page or stop privacy.md becoming privacy.html."""
+    """Refuse files that would stop README.md becoming the home page or privacy.md becoming privacy.html."""
     ref = urllib.parse.urlencode({"ref": branch})
-    for name in ("index.html", "index.md", ".nojekyll"):
+    for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown", ".nojekyll"):
         status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}?{ref}")
         if status == 200:
             raise SystemExit(f"{owner}/{repo} has {name} in its root, which conflicts with the generated pages; "
