@@ -2,11 +2,11 @@
 
 _Last updated: ${today}_
 
-$app_name is built on a simple promise: **what happens on your device stays on your device.**
+$app_name stores its data on your device and does not send it to us.
 
 ## Data we collect
 
-**None.** $app_name does not collect, transmit, store or share personal data.
+**None.** $app_name does not collect or share personal data.
 
 - There is no server.
 - There are no analytics SDKs.
@@ -15,7 +15,7 @@ $app_name is built on a simple promise: **what happens on your device stays on y
 
 ## Data stored on your device
 
-$app_name keeps app state (settings, history, scores and purchase records) in your device's local storage. This data never leaves your device and is deleted when you uninstall the app.
+$app_name keeps app state (settings, history, scores and purchase records) in your device's local storage. This data is not sent to us and is removed from your device when you uninstall the app. If device backup is turned on, Apple or Google may keep a copy in your backup.
 
 If you tap a Share button, the app opens your device's system share sheet so you can send content yourself. $app_name never shares anything without your tap.
 

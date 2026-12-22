@@ -17,7 +17,7 @@ Subscriptions are managed by your App Store or Google Play account. Open your ac
 Tap "Restore purchases" in the app's settings or paywall. Use the same App Store or Google Play account you bought with.
 
 **Where is my data stored?**
-On your device. $app_name has no server, and nothing you enter leaves your phone.
+On your device. $app_name has no server. If device backup is turned on, your data may be included in your Apple or Google backup.
 
 ## Privacy
 
