@@ -11,7 +11,7 @@ We usually reply within a few days.
 ## Frequently asked questions
 
 **How do I cancel a subscription?**
-Subscriptions are managed by your App Store or Google Play account. Open your account's subscription settings and cancel there; $app_name does not store any subscription information.
+Subscriptions are managed by your App Store or Google Play account. Open your account's subscription settings and cancel there. Apple or Google bills the subscription; $app_name keeps only a local purchase record and never sees your payment details.
 
 **How do I restore my purchases on a new device?**
 Tap "Restore purchases" in the app's settings or paywall. Use the same App Store or Google Play account you bought with.

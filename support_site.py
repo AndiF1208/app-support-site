@@ -2,19 +2,19 @@
 """Create a support page and privacy policy for a mobile app, hosted free on GitHub Pages.
 
 Renders templates/README.md (support page) and templates/privacy.md (privacy policy),
-pushes them to a public repository named <slug>-support and enables GitHub Pages.
-Every step is idempotent: re-running updates the pages in place.
+pushes them in one commit to a public repository named <slug>-support and enables GitHub Pages.
+An existing repository is only changed with --update, which replaces README.md and privacy.md in it.
 
 Usage:
     python3 support_site.py <slug> "<App Name>" --email "<support email>" --publisher "Example Apps"
+    python3 support_site.py <slug> "<App Name>" --email ... --publisher ... --update          # existing repository
     python3 support_site.py <slug> "<App Name>" --email ... --publisher ... --out ./preview   # render only
 
-Token: GITHUB_TOKEN environment variable, else `gh auth token` (GitHub CLI).
+Token: GITHUB_TOKEN environment variable, else `gh auth token --hostname github.com` (GitHub CLI).
 """
 
 import argparse
-import base64
-import hashlib
+import http.client
 import json
 import os
 import re
@@ -54,11 +54,6 @@ def token() -> str:
     return tok
 
 
-def blob_sha(data: bytes) -> str:
-    """Git blob SHA-1, as the Contents API reports it for a file."""
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
-
-
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Surface 3xx as HTTPError instead of silently following it."""
 
@@ -79,21 +74,28 @@ class GitHub:
         }
 
     def call(self, method: str, path: str, body=None):
-        """Return (status, parsed JSON or raw text). HTTP errors and redirects are returned, not raised."""
+        """Return (status, parsed JSON or raw text). HTTP errors and redirects are returned, not raised.
+        A network failure, or a success that is not a JSON object, stops the script."""
         data = json.dumps(body).encode() if body is not None else None
         headers = dict(self.headers)
         if method == "GET" and "/contents/" in path:
-            headers["Accept"] = "application/vnd.github.object+json"  # sha even for files over 1 MB
+            headers["Accept"] = "application/vnd.github.object+json"  # an object for folders and files over 1 MB too
         req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
         try:
-            with OPENER.open(req, timeout=30) as r:
-                status, raw = r.status, r.read()
-        except urllib.error.HTTPError as e:
-            status, raw = e.code, e.read()
+            try:
+                with OPENER.open(req, timeout=30) as r:
+                    status, raw = r.status, r.read()
+            except urllib.error.HTTPError as e:
+                status, raw = e.code, e.read()
+        except (OSError, http.client.HTTPException) as e:  # includes URLError and timeouts
+            raise SystemExit(f"{method} {path} failed: {e}")
         try:
-            return status, (json.loads(raw) if raw else None)
+            out = json.loads(raw) if raw else None
         except ValueError:  # e.g. an HTML error page from a proxy
-            return status, raw.decode("utf-8", "replace")
+            out = raw.decode("utf-8", "replace")
+        if status in (200, 201) and not isinstance(out, dict):
+            self.fail(method, path, status, out)
+        return status, out
 
     def must(self, method: str, path: str, body=None):
         """Return the response body; only 200 and 201 (the documented successes of every call here) pass."""
@@ -104,19 +106,18 @@ class GitHub:
 
     def fail(self, method: str, path: str, status: int, out):
         """Stop with the HTTP status; the token is redacted before truncation in case a proxy echoes it."""
-        detail = str(out)
-        tok = getattr(self, "token", "")
-        if tok:
-            detail = detail.replace(tok, "[redacted]")
+        detail = str(out).replace(self.token, "[redacted]")
         raise SystemExit(f"{method} {path} failed: HTTP {status} {detail[:300]}")
 
 
-def ensure_repo(gh: GitHub, owner: str, repo: str, app_name: str, homepage: str) -> dict:
-    """Return the repository, creating it public if missing; refuse an existing private one."""
+def ensure_repo(gh: GitHub, owner: str, repo: str, app_name: str, homepage: str, update: bool) -> dict:
+    """Return the repository, creating it public if missing; refuse a private one, or any without --update."""
     status, out = gh.call("GET", f"/repos/{owner}/{repo}")
     if status == 200:
         if out.get("private"):
             raise SystemExit(f"{owner}/{repo} exists and is private; make it public or choose another slug.")
+        if not update:
+            raise SystemExit(f"{owner}/{repo} exists; --update replaces README.md and privacy.md in it.")
         print(f"  repo {owner}/{repo} exists")
         return out
     if status != 404:
@@ -126,7 +127,7 @@ def ensure_repo(gh: GitHub, owner: str, repo: str, app_name: str, homepage: str)
         "description": f"Support and privacy policy for {app_name}",
         "homepage": homepage,
         "private": False,
-        "auto_init": True,  # initial commit, so the Contents API has a branch to write to
+        "auto_init": True,  # initial commit, so there is a branch to commit to
     })
     print(f"  created repo {owner}/{repo}")
     return out
@@ -149,7 +150,8 @@ def check_pages(gh: GitHub, owner: str, repo: str, branch: str):
 def check_root(gh: GitHub, owner: str, repo: str, branch: str) -> None:
     """Refuse files that would stop README.md becoming the home page or privacy.md becoming privacy.html."""
     ref = urllib.parse.urlencode({"ref": branch})
-    for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown", ".nojekyll"):
+    for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown",
+                 ".nojekyll", "_config.yml"):
         status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}?{ref}")
         if status == 200:
             raise SystemExit(f"{owner}/{repo} has {name} in its root, which conflicts with the generated pages; "
@@ -158,22 +160,21 @@ def check_root(gh: GitHub, owner: str, repo: str, branch: str) -> None:
             gh.fail("GET", f"contents/{name}", status, out)
 
 
-def put_file(gh: GitHub, owner: str, repo: str, branch: str, path: str, text: str) -> None:
-    """Create or replace one file through the Contents API; unchanged content makes no commit."""
-    ref = urllib.parse.urlencode({"ref": branch})
-    status, cur = gh.call("GET", f"/repos/{owner}/{repo}/contents/{path}?{ref}")
-    if status not in (200, 404):
-        gh.fail("GET", f"contents/{path}", status, cur)
-    data = text.encode("utf-8")
-    sha = cur.get("sha") if status == 200 and isinstance(cur, dict) else None
-    if sha == blob_sha(data):
-        print(f"  {path} unchanged")
+def publish(gh: GitHub, owner: str, repo: str, branch: str, pages: dict) -> None:
+    """Put all pages into one commit, so a failure publishes none of them; unchanged pages make no commit."""
+    git = f"/repos/{owner}/{repo}/git"
+    ref = urllib.parse.quote(branch)
+    parent = gh.must("GET", f"{git}/ref/heads/{ref}")["object"]["sha"]
+    current = gh.must("GET", f"{git}/commits/{parent}")["tree"]["sha"]
+    tree = gh.must("POST", f"{git}/trees", {"base_tree": current, "tree": [
+        {"path": name, "mode": "100644", "type": "blob", "content": text} for name, text in pages.items()]})["sha"]
+    if tree == current:
+        print(f"  {', '.join(pages)} unchanged")
         return
-    body = {"message": f"Update {path}", "content": base64.b64encode(data).decode(), "branch": branch}
-    if sha:
-        body["sha"] = sha
-    gh.must("PUT", f"/repos/{owner}/{repo}/contents/{path}", body)
-    print(f"  {'updated' if sha else 'added'} {path}")
+    commit = gh.must("POST", f"{git}/commits", {
+        "message": "Update support page and privacy policy", "tree": tree, "parents": [parent]})["sha"]
+    gh.must("PATCH", f"{git}/refs/heads/{ref}", {"sha": commit})
+    print(f"  published {', '.join(pages)}")
 
 
 def main(argv=None) -> int:
@@ -186,6 +187,8 @@ def main(argv=None) -> int:
     p.add_argument("--publisher", required=True, help="copyright holder shown in the footer")
     p.add_argument("--templates", type=Path, default=TEMPLATES, help="folder with README.md and privacy.md")
     p.add_argument("--out", type=Path, help="only render the pages into this folder; no GitHub calls")
+    p.add_argument("--update", action="store_true",
+                   help="replace README.md and privacy.md in an existing repository")
     a = p.parse_args(argv)
     if not SLUG.fullmatch(a.slug):
         p.error("slug must be 1-92 characters of letters, digits, '.', '_' or '-'")
@@ -196,6 +199,9 @@ def main(argv=None) -> int:
         "year": today.year, "today": today.isoformat(),
     })
     if a.out:
+        for name in pages:
+            if (a.out / name).exists():
+                raise SystemExit(f"{a.out / name} exists; choose another folder or remove the file first.")
         a.out.mkdir(parents=True, exist_ok=True)
         for name, text in pages.items():
             (a.out / name).write_text(text, encoding="utf-8")
@@ -207,11 +213,10 @@ def main(argv=None) -> int:
     repo = f"{a.slug}-support"
     site = f"https://{owner.lower()}.github.io/{repo}/"
     print(f"== {a.app_name}: {owner}/{repo} ==")
-    branch = ensure_repo(gh, owner, repo, a.app_name, site)["default_branch"]
-    pages_site = check_pages(gh, owner, repo, branch)  # checks run before any write, so a conflict changes nothing
+    branch = ensure_repo(gh, owner, repo, a.app_name, site, a.update)["default_branch"]
+    pages_site = check_pages(gh, owner, repo, branch)  # checks run before the commit, so a conflict changes nothing
     check_root(gh, owner, repo, branch)
-    for name, text in pages.items():
-        put_file(gh, owner, repo, branch, name, text)
+    publish(gh, owner, repo, branch, pages)
     if pages_site:
         print("  GitHub Pages already enabled")
     else:

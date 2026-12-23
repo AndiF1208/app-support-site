@@ -5,7 +5,8 @@
 app-support-site is a Python 3 script that gives your app an App Store support URL and a privacy policy URL on GitHub Pages. It is for developers who need these URLs for App Store Connect and Google Play but have no website: one command creates a support page and a privacy policy and publishes both for free.
 
 ```bash
-git clone https://github.com/AndiF1208/app-support-site.git && cd app-support-site
+git clone https://github.com/AndiF1208/app-support-site.git
+cd app-support-site
 ```
 
 ## Features
@@ -13,9 +14,9 @@ git clone https://github.com/AndiF1208/app-support-site.git && cd app-support-si
 - Generates a support page and a privacy policy from customizable Markdown templates.
 - Creates a public GitHub repository and enables GitHub Pages automatically.
 - Includes a support FAQ covering subscription cancellation, purchase restoration and data storage.
-- Updates only files whose content has changed, without creating empty commits.
+- Publishes both pages in one commit and creates no commit if nothing changed.
 - Supports local previews without a GitHub token or API calls.
-- Stops with a clear error if a GitHub API request fails.
+- Stops with a clear error if a GitHub API request or the network connection fails.
 - Runs on macOS, Linux and Windows using only the Python standard library (Python 3.7 or later).
 
 ## Requirements
@@ -73,19 +74,22 @@ Replace `<your-user>` with your GitHub username. GitHub deploys asynchronously; 
 | `--email` | Yes | Contact email for support and privacy questions. |
 | `--publisher` | Yes | Copyright holder displayed in the footer. |
 | `--templates DIR` | No | Directory containing `README.md` and `privacy.md`. Defaults to the bundled `templates/` directory. |
-| `--out DIR` | No | Renders both pages locally without making GitHub API calls. |
+| `--update` | No | Allows the script to replace `README.md` and `privacy.md` in an existing `<slug>-support` repository. |
+| `--out DIR` | No | Renders both pages locally without making GitHub API calls. Stops if `README.md` or `privacy.md` already exists in that folder. |
 
 ## How it works
 
 1. Reads the support page and privacy policy templates.
 2. Replaces the template placeholders with your app details and the current date.
-3. Creates a public GitHub repository named `<slug>-support` or reuses the existing repository.
-4. Writes `README.md` and `privacy.md`, updating only files whose content has changed.
+3. Creates a public GitHub repository named `<slug>-support`. If it already exists, the script stops unless you add `--update`.
+4. Writes `README.md` and `privacy.md` in one commit, so a failure publishes neither.
 5. Enables GitHub Pages from the root of the default branch or reuses the existing Pages site.
 
-You can run the same command again to update the pages. Unchanged files are left untouched, and the script creates no empty commits.
+To update the pages, run the same command again with `--update`. It replaces `README.md` and `privacy.md` in the repository, including edits made on GitHub. If both are unchanged, the script creates no commit. If a first run stops after creating the repository, also use `--update` to run it again.
 
-If a GitHub API request fails, the script stops and reports the HTTP status. It also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if the repository root contains `index.html`, `index.htm`, `index.md`, `index.markdown`, `privacy.html`, `privacy.markdown` or `.nojekyll` (they would stop `README.md` from becoming the support page or `privacy.md` from becoming `privacy.html`).
+To undo the last update, run `git revert --no-edit HEAD` and then `git push` in a clone of your `<slug>-support` repository.
+
+If a GitHub API request fails, the script stops and reports the HTTP status. A network failure or timeout ends with a one-line message and exit code 1. The script also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if the repository root contains `index.html`, `index.htm`, `index.md`, `index.markdown`, `privacy.html`, `privacy.markdown`, `.nojekyll` or `_config.yml` (they could stop `README.md` from becoming the support page or `privacy.md` from becoming `privacy.html`).
 
 ## Customizing the templates
 
@@ -106,7 +110,7 @@ Both files use Python's `string.Template` syntax.
 
 Use `$$` to insert a literal dollar sign. A missing placeholder value stops the script.
 
-To publish using your own templates, run the following command.
+To publish using your own templates, run the following command. Add `--update` if the repository already exists.
 
 ```bash
 python3 support_site.py myapp "My App" --email "<your-support-email>" --publisher "Example Apps" --templates ./my-templates
@@ -120,7 +124,7 @@ Use `--out` to generate both Markdown files locally.
 python3 support_site.py myapp "My App" --email "<your-support-email>" --publisher "Example Apps" --out ./preview
 ```
 
-Review `preview/README.md` and `preview/privacy.md` before publishing. This mode makes no GitHub API calls and requires no token.
+Review `preview/README.md` and `preview/privacy.md` before publishing. This mode makes no GitHub API calls and requires no token. It never overwrites files: if `README.md` or `privacy.md` already exists in the folder, the script stops before writing anything. Remove the file or choose another folder to preview again.
 
 ## Is this privacy policy right for my app?
 
