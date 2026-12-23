@@ -90,7 +90,7 @@ To update the pages, run the same command again with `--update`. It replaces `RE
 A successful publish prints the commit ID it made; a run without a change prints no ID. To undo that update, replace `COMMIT_ID` below with the printed ID and run this one command in an up-to-date clone of your `<slug>-support` repository, on the published branch. It works in bash, zsh and Windows PowerShell 5.1; push runs only if revert succeeds.
 
 ```text
-python3 -c "import subprocess; subprocess.run(['git', 'revert', '--no-edit', 'COMMIT_ID'], check=True); subprocess.run(['git', 'push'], check=True)"
+python3 -I -c "import subprocess; subprocess.run(['git', 'revert', '--no-edit', 'COMMIT_ID'], check=True); subprocess.run(['git', 'push'], check=True)"
 ```
 
 If a GitHub API request fails, the script stops and reports the HTTP status. A network failure or timeout ends with a one-line message and exit code 1. The script also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if `README.md` or `privacy.md` is a folder (even with `--update`), or if the repository root contains `index.html`, `index.htm`, `index.md`, `index.markdown`, `privacy.html`, `privacy.markdown`, `.nojekyll` or `_config.yml` (they could stop `README.md` from becoming the support page or `privacy.md` from becoming `privacy.html`).

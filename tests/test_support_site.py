@@ -192,8 +192,8 @@ class MainFlowTest(unittest.TestCase):
         self.assertEqual((w[1][2]["tree"], w[1][2]["parents"]), ("t1", ["c0"]))
         self.assertEqual(w[2][2], {"sha": "c1"})
         readme = (Path(support_site.__file__).parent / "README.md").read_text(encoding="utf-8")
-        command = next(line for line in readme.splitlines() if line.startswith('python3 -c "'))
-        program = shlex.split(command.replace("COMMIT_ID", "c1"))[2]
+        command = next(line for line in readme.splitlines() if line.startswith('python3 -I -c "'))
+        program = shlex.split(command.replace("COMMIT_ID", "c1"))[3]
         for failure in (False, True):
             with mock.patch.object(support_site.subprocess, "run") as run:
                 if failure:
