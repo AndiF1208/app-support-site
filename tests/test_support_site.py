@@ -1,4 +1,6 @@
 import io
+import json
+import shlex
 import socket
 import sys
 import tempfile
@@ -97,6 +99,40 @@ class RenderTest(unittest.TestCase):
             self.assertEqual([p.name for p in Path(d).iterdir()], ["privacy.md"])
             self.assertEqual(page.read_text(encoding="utf-8"), "mine")
 
+    def test_out_refuses_links_and_files_created_after_check(self):
+        for name, kind in (("privacy.md", "dangling"), ("README.md", "file"),
+                           ("privacy.md", "file"), ("README.md", "link"), ("privacy.md", "link")):
+            with self.subTest(name=name, kind=kind), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                page = root / name
+                target = root / "README.md" if kind == "dangling" else root / "original"
+                if kind == "dangling":
+                    page.symlink_to(target)
+                elif kind == "link":
+                    target.write_text("original", encoding="utf-8")
+                original_open = Path.open
+
+                def raced_open(path, *args, **kwargs):
+                    if path == page and kind != "dangling":
+                        if kind == "link":
+                            page.symlink_to(target)
+                        else:
+                            with original_open(page, "w", encoding="utf-8") as f:
+                                f.write("original")
+                    return original_open(path, *args, **kwargs)
+
+                with mock.patch.object(Path, "open", raced_open), self.assertRaises(SystemExit) as e:
+                    support_site.main(ARGS + ["--out", d])
+                self.assertIn(str(page) + " exists;", str(e.exception))
+                self.assertNotIn("\n", str(e.exception))
+                if kind == "dangling":
+                    self.assertFalse(target.exists())
+                    self.assertTrue(page.is_symlink())
+                else:
+                    self.assertEqual(page.read_text(encoding="utf-8"), "original")
+                    if kind == "link":
+                        self.assertEqual(target.read_text(encoding="utf-8"), "original")
+
     def test_bad_slug_rejected(self):
         for slug in ("my app", "a/b", "x" * 93, ""):
             with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
@@ -146,7 +182,8 @@ class MainFlowTest(unittest.TestCase):
 
     def test_update_puts_both_files_in_one_commit(self):
         gh = FakeGitHub(EXISTING)
-        run_main(gh, ARGS + ["--update"])
+        _, out = run_main(gh, ARGS + ["--update"])
+        self.assertIn("published README.md, privacy.md; commit c1", out)
         w = gh.writes()
         self.assertEqual([(m, p) for m, p, _ in w], [("POST", f"{GIT}/trees"), ("POST", f"{GIT}/commits"),
                                                      ("PATCH", f"{GIT}/refs/heads/main")])
@@ -154,6 +191,21 @@ class MainFlowTest(unittest.TestCase):
         self.assertEqual([(f["path"], f["mode"]) for f in w[0][2]["tree"]], [(n, "100644") for n in PAGES])
         self.assertEqual((w[1][2]["tree"], w[1][2]["parents"]), ("t1", ["c0"]))
         self.assertEqual(w[2][2], {"sha": "c1"})
+        readme = (Path(support_site.__file__).parent / "README.md").read_text(encoding="utf-8")
+        command = next(line for line in readme.splitlines() if line.startswith('python3 -c "'))
+        program = shlex.split(command.replace("COMMIT_ID", "c1"))[2]
+        for failure in (False, True):
+            with mock.patch.object(support_site.subprocess, "run") as run:
+                if failure:
+                    run.side_effect = support_site.subprocess.CalledProcessError(1, "git revert")
+                    with self.assertRaises(support_site.subprocess.CalledProcessError):
+                        exec(program, {})
+                else:
+                    exec(program, {})
+                expected = [mock.call(["git", "revert", "--no-edit", "c1"], check=True)]
+                if not failure:
+                    expected.append(mock.call(["git", "push"], check=True))
+                self.assertEqual(run.call_args_list, expected)
 
     def test_unchanged_tree_makes_no_commit(self):
         gh = FakeGitHub({**EXISTING, ("POST", f"{GIT}/trees"): (201, {"sha": "t0"})})
@@ -161,6 +213,9 @@ class MainFlowTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual([p for _, p, _ in gh.writes()], [f"{GIT}/trees"])
         self.assertIn("unchanged", out)
+        self.assertNotIn("commit", out)
+        self.assertNotIn("c0", out)
+        self.assertNotIn("c1", out)
 
     def test_existing_repo_without_update_refused_before_writes(self):
         gh = FakeGitHub(EXISTING)
@@ -220,6 +275,35 @@ class MainFlowTest(unittest.TestCase):
                 run_main(gh, ARGS + ["--update"])
             self.assertIn(name, str(e.exception))
             self.assertEqual(gh.writes(), [])
+
+    def test_page_directories_stop_before_writes_but_files_allow_update(self):
+        for name in PAGES:
+            for directory in (True, False):
+                with self.subTest(name=name, directory=directory):
+                    answers = {**EXISTING, contents(name): (200, [{"name": "child.md"}]
+                                                          if directory else {"type": "file", "sha": "old"})}
+                    calls = []
+
+                    def response(req, timeout):
+                        key = (req.get_method(), req.full_url[len(support_site.API):])
+                        calls.append(key)
+                        status, body = answers.get(key, (404, None) if key[0] == "GET" else (201, {}))
+                        result = mock.MagicMock()
+                        result.__enter__.return_value = mock.Mock(
+                            status=status, read=lambda: json.dumps(body).encode())
+                        return result
+
+                    with mock.patch.object(support_site.OPENER, "open", side_effect=response), \
+                            mock.patch.object(support_site, "token", return_value="test-token"), \
+                            redirect_stdout(io.StringIO()):
+                        if directory:
+                            with self.assertRaises(SystemExit) as e:
+                                support_site.main(ARGS + ["--update"])
+                            self.assertIn("contents/" + name, str(e.exception))
+                            self.assertTrue(all(method == "GET" for method, _ in calls))
+                        else:
+                            self.assertEqual(support_site.main(ARGS + ["--update"]), 0)
+                            self.assertIn(("PATCH", f"{GIT}/refs/heads/main"), calls)
 
     def test_redirect_on_write_is_failure_and_token_redacted(self):
         gh = FakeGitHub({**EXISTING, ("POST", f"{GIT}/trees"): (307, {"echo": "Bearer secret-token"})})

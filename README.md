@@ -87,9 +87,13 @@ Replace `<your-user>` with your GitHub username. GitHub deploys asynchronously; 
 
 To update the pages, run the same command again with `--update`. It replaces `README.md` and `privacy.md` in the repository, including edits made on GitHub. If both are unchanged, the script creates no commit. If a first run stops after creating the repository, also use `--update` to run it again.
 
-To undo the last update, run `git revert --no-edit HEAD` and then `git push` in a clone of your `<slug>-support` repository.
+A successful publish prints the commit ID it made; a run without a change prints no ID. To undo that update, replace `COMMIT_ID` below with the printed ID and run this one command in an up-to-date clone of your `<slug>-support` repository, on the published branch. It works in bash, zsh and Windows PowerShell 5.1; push runs only if revert succeeds.
 
-If a GitHub API request fails, the script stops and reports the HTTP status. A network failure or timeout ends with a one-line message and exit code 1. The script also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if the repository root contains `index.html`, `index.htm`, `index.md`, `index.markdown`, `privacy.html`, `privacy.markdown`, `.nojekyll` or `_config.yml` (they could stop `README.md` from becoming the support page or `privacy.md` from becoming `privacy.html`).
+```text
+python3 -c "import subprocess; subprocess.run(['git', 'revert', '--no-edit', 'COMMIT_ID'], check=True); subprocess.run(['git', 'push'], check=True)"
+```
+
+If a GitHub API request fails, the script stops and reports the HTTP status. A network failure or timeout ends with a one-line message and exit code 1. The script also stops before writing anything if the existing repository is private or its GitHub Pages site is served from another branch, folder or a workflow, or if `README.md` or `privacy.md` is a folder (even with `--update`), or if the repository root contains `index.html`, `index.htm`, `index.md`, `index.markdown`, `privacy.html`, `privacy.markdown`, `.nojekyll` or `_config.yml` (they could stop `README.md` from becoming the support page or `privacy.md` from becoming `privacy.html`).
 
 ## Customizing the templates
 
@@ -124,7 +128,7 @@ Use `--out` to generate both Markdown files locally.
 python3 support_site.py myapp "My App" --email "<your-support-email>" --publisher "Example Apps" --out ./preview
 ```
 
-Review `preview/README.md` and `preview/privacy.md` before publishing. This mode makes no GitHub API calls and requires no token. It never overwrites files: if `README.md` or `privacy.md` already exists in the folder, the script stops before writing anything. Remove the file or choose another folder to preview again.
+Review `preview/README.md` and `preview/privacy.md` before publishing. This mode makes no GitHub API calls and requires no token. It never overwrites files: if `README.md` or `privacy.md` already exists in the folder, including a dangling symbolic link, the script stops before writing anything. Exclusive creation also prevents overwriting a file or following a link created after that check. Remove the file or choose another folder to preview again.
 
 ## Is this privacy policy right for my app?
 

@@ -5,11 +5,6 @@ Renders templates/README.md (support page) and templates/privacy.md (privacy pol
 pushes them in one commit to a public repository named <slug>-support and enables GitHub Pages.
 An existing repository is only changed with --update, which replaces README.md and privacy.md in it.
 
-Usage:
-    python3 support_site.py <slug> "<App Name>" --email "<support email>" --publisher "Example Apps"
-    python3 support_site.py <slug> "<App Name>" --email ... --publisher ... --update          # existing repository
-    python3 support_site.py <slug> "<App Name>" --email ... --publisher ... --out ./preview   # render only
-
 Token: GITHUB_TOKEN environment variable, else `gh auth token --hostname github.com` (GitHub CLI).
 """
 
@@ -147,12 +142,12 @@ def check_pages(gh: GitHub, owner: str, repo: str, branch: str):
 def check_root(gh: GitHub, owner: str, repo: str) -> None:
     """Refuse files that would stop README.md becoming the home page or privacy.md becoming privacy.html."""
     for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown",
-                 ".nojekyll", "_config.yml"):
+                 ".nojekyll", "_config.yml") + PAGES:
         status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}")
-        if status == 200:
+        if status == 200 and name not in PAGES:
             raise SystemExit(f"{owner}/{repo} has {name} in its root, which conflicts with the generated pages; "
                              "remove it first.")
-        if status != 404:
+        if status not in (200, 404):
             gh.fail("GET", f"contents/{name}", status, out)
 
 
@@ -170,7 +165,7 @@ def publish(gh: GitHub, owner: str, repo: str, branch: str, pages: dict) -> None
     commit = gh.must("POST", f"{git}/commits", {
         "message": "Update support page and privacy policy", "tree": tree, "parents": [parent]})["sha"]
     gh.must("PATCH", f"{git}/refs/heads/{ref}", {"sha": commit})
-    print(f"  published {', '.join(pages)}")
+    print(f"  published {', '.join(pages)}; commit {commit}")
 
 
 def main(argv=None) -> int:
@@ -196,11 +191,15 @@ def main(argv=None) -> int:
     })
     if a.out:
         for name in pages:
-            if (a.out / name).exists():
+            if os.path.lexists(a.out / name):
                 raise SystemExit(f"{a.out / name} exists; choose another folder or remove the file first.")
         a.out.mkdir(parents=True, exist_ok=True)
         for name, text in pages.items():
-            (a.out / name).write_text(text, encoding="utf-8")
+            try:
+                with (a.out / name).open("x", encoding="utf-8") as page:
+                    page.write(text)
+            except FileExistsError:
+                raise SystemExit(f"{a.out / name} exists; choose another folder or remove the file first.")
         print(f"Rendered {', '.join(pages)} into {a.out}")
         return 0
 
