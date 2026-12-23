@@ -58,7 +58,7 @@ def run_main(gh, argv=ARGS):
 
 
 def contents(path):
-    return ("GET", f"/repos/me/demo-support/contents/{path}?ref=main")
+    return ("GET", f"/repos/me/demo-support/contents/{path}")
 
 
 class RenderTest(unittest.TestCase):
@@ -77,12 +77,12 @@ class RenderTest(unittest.TestCase):
             support_site.render(support_site.TEMPLATES, {"app_name": "x"})
 
     def test_out_renders_without_network(self):
-        written = {}
-        with mock.patch.object(Path, "mkdir"), \
-                mock.patch.object(Path, "write_text", lambda p, t, encoding: written.update({p.name: t})), \
+        with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(support_site, "GitHub", side_effect=AssertionError("network used")), \
                 redirect_stdout(io.StringIO()):
-            rc = support_site.main(ARGS + ["--out", "preview"])
+            out = Path(d) / "preview"
+            rc = support_site.main(ARGS + ["--out", str(out)])
+            written = {p.name: p.read_text(encoding="utf-8") for p in out.iterdir()}
         self.assertEqual(rc, 0)
         self.assertEqual(set(written), set(PAGES))
         self.assertTrue(written["privacy.md"].startswith("# Privacy Policy for Demo App"))
@@ -229,32 +229,6 @@ class MainFlowTest(unittest.TestCase):
         self.assertNotIn("secret-token", str(e.exception))
         self.assertNotIn("published", out.getvalue())
 
-    def test_contents_get_requests_object_media_type(self):
-        seen = []
-
-        class Resp:
-            status = 200
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
-            def read(self):
-                return b"{}"
-
-        def fake_urlopen(req, timeout):
-            seen.append((req.full_url, req.get_header("Accept")))
-            return Resp()
-
-        with mock.patch.object(support_site.OPENER, "open", fake_urlopen):
-            gh = support_site.GitHub("t")
-            gh.call("GET", "/repos/me/r/contents/a.md?ref=main")
-            gh.call("GET", "/user")
-        self.assertEqual(seen[0][1], "application/vnd.github.object+json")
-        self.assertEqual(seen[1][1], "application/vnd.github+json")
-
     def test_non_json_error_body_keeps_status(self):
         err = support_site.urllib.error.HTTPError("u", 502, "Bad Gateway", {}, io.BytesIO(b"<html>bad</html>"))
         with mock.patch.object(support_site.OPENER, "open", side_effect=err):
@@ -262,11 +236,12 @@ class MainFlowTest(unittest.TestCase):
         self.assertEqual((status, body), (502, "<html>bad</html>"))
 
     def test_network_error_stops(self):
-        for err in (support_site.urllib.error.URLError("offline"), socket.timeout("timed out")):
+        for err in (support_site.urllib.error.URLError("offline secret-token"), socket.timeout("timed out")):
             with mock.patch.object(support_site.OPENER, "open", side_effect=err), \
                     self.assertRaises(SystemExit) as e:
-                support_site.GitHub("t").call("GET", "/x")
+                support_site.GitHub("secret-token").call("GET", "/x")
             self.assertIn("GET /x failed", str(e.exception))
+            self.assertNotIn("secret-token", str(e.exception))
 
     def test_non_json_success_stops(self):
         with mock.patch.object(support_site.OPENER, "open") as opened:

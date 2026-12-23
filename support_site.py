@@ -77,10 +77,7 @@ class GitHub:
         """Return (status, parsed JSON or raw text). HTTP errors and redirects are returned, not raised.
         A network failure, or a success that is not a JSON object, stops the script."""
         data = json.dumps(body).encode() if body is not None else None
-        headers = dict(self.headers)
-        if method == "GET" and "/contents/" in path:
-            headers["Accept"] = "application/vnd.github.object+json"  # an object for folders and files over 1 MB too
-        req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+        req = urllib.request.Request(API + path, data=data, method=method, headers=self.headers)
         try:
             try:
                 with OPENER.open(req, timeout=30) as r:
@@ -88,7 +85,7 @@ class GitHub:
             except urllib.error.HTTPError as e:
                 status, raw = e.code, e.read()
         except (OSError, http.client.HTTPException) as e:  # includes URLError and timeouts
-            raise SystemExit(f"{method} {path} failed: {e}")
+            raise SystemExit(f"{method} {path} failed: {str(e).replace(self.token, '[redacted]')}")
         try:
             out = json.loads(raw) if raw else None
         except ValueError:  # e.g. an HTML error page from a proxy
@@ -147,12 +144,11 @@ def check_pages(gh: GitHub, owner: str, repo: str, branch: str):
     return out
 
 
-def check_root(gh: GitHub, owner: str, repo: str, branch: str) -> None:
+def check_root(gh: GitHub, owner: str, repo: str) -> None:
     """Refuse files that would stop README.md becoming the home page or privacy.md becoming privacy.html."""
-    ref = urllib.parse.urlencode({"ref": branch})
     for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown",
                  ".nojekyll", "_config.yml"):
-        status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}?{ref}")
+        status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}")
         if status == 200:
             raise SystemExit(f"{owner}/{repo} has {name} in its root, which conflicts with the generated pages; "
                              "remove it first.")
@@ -215,15 +211,14 @@ def main(argv=None) -> int:
     print(f"== {a.app_name}: {owner}/{repo} ==")
     branch = ensure_repo(gh, owner, repo, a.app_name, site, a.update)["default_branch"]
     pages_site = check_pages(gh, owner, repo, branch)  # checks run before the commit, so a conflict changes nothing
-    check_root(gh, owner, repo, branch)
+    check_root(gh, owner, repo)
     publish(gh, owner, repo, branch, pages)
     if pages_site:
         print("  GitHub Pages already enabled")
     else:
         pages_site = gh.must("POST", f"/repos/{owner}/{repo}/pages", {"source": {"branch": branch, "path": "/"}})
         print("  GitHub Pages enabled")
-    site = (pages_site or {}).get("html_url") or site
-    site = site if site.endswith("/") else site + "/"
+    site = (pages_site.get("html_url") or site).rstrip("/") + "/"
     print(f"\n  Support URL: {site}\n  Privacy URL: {site}privacy.html")
     print("  GitHub deploys asynchronously; a new site can take up to 10 minutes to appear.")
     return 0
