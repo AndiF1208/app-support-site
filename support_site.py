@@ -43,8 +43,8 @@ def token() -> str:
     tok = os.environ.get("GITHUB_TOKEN", "").strip()
     if not tok:
         try:
-            tok = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True,
-                                 check=True).stdout.strip()
+            tok = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"],
+                                 capture_output=True, text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             tok = ""
     if not tok:

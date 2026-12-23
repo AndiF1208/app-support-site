@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/AndiF1208/app-support-site/actions/workflows/ci.yml/badge.svg)](https://github.com/AndiF1208/app-support-site/actions/workflows/ci.yml)
 
-app-support-site is a Python 3 script that generates and publishes an app support page and a privacy policy on GitHub Pages for App Store Connect and Google Play.
+app-support-site is a Python 3 script that gives your app an App Store support URL and a privacy policy URL on GitHub Pages. It is for developers who need these URLs for App Store Connect and Google Play but have no website: one command creates a support page and a privacy policy and publishes both for free.
 
-## Why
-
-App Store Connect requires a Support URL and a Privacy Policy URL for every app. Google Play also requires a privacy policy URL. With app-support-site, you can create and host both pages for free on GitHub Pages with one command.
+```bash
+git clone https://github.com/AndiF1208/app-support-site.git && cd app-support-site
+```
 
 ## Features
 
@@ -23,7 +23,7 @@ App Store Connect requires a Support URL and a Privacy Policy URL for every app.
 - Python 3.7 or later
 - A GitHub token for publishing
 
-The script reads the `GITHUB_TOKEN` environment variable. If it is unset, the script uses `gh auth token` from the GitHub CLI.
+The script reads the `GITHUB_TOKEN` environment variable. If it is unset, the script uses `gh auth token --hostname github.com` from the GitHub CLI.
 
 The token must have permission to create public repositories and manage GitHub Pages.
 
@@ -38,15 +38,13 @@ Local previews using `--out` do not require a GitHub token.
 
 The script consists of a single Python file, `support_site.py`, and uses the Python standard library. No `pip install` is required.
 
-Clone the repository to get the script and its bundled templates.
+The `git clone` command at the top downloads the script and its bundled templates.
 
 ## Quick start
 
-Replace `<your-support-email>` with your email address and adjust the app name, slug and publisher.
+Run the script from the cloned `app-support-site` folder. Replace `<your-support-email>` with your email address and adjust the app name, slug and publisher.
 
 ```bash
-git clone https://github.com/AndiF1208/app-support-site.git
-cd app-support-site
 python3 support_site.py myapp "My App" --email "<your-support-email>" --publisher "Example Apps"
 ```
 
@@ -141,37 +139,29 @@ The bundled privacy policy is not legal advice.
 
 ## FAQ
 
-### How do I get a support URL for App Store Connect?
+### How do I get a support URL without a website?
 
-Run the quick start command and wait for GitHub Pages to deploy. Use `https://<your-user>.github.io/<slug>-support/` as your Support URL in App Store Connect.
+Run the quick start command and wait for GitHub Pages to deploy. Then enter `https://<your-user>.github.io/<slug>-support/` as your Support URL in App Store Connect.
 
-### Can I host an app privacy policy on GitHub Pages for free?
+### What must be on the support URL page?
 
-Yes. The script publishes your privacy policy in a public GitHub repository at `https://<your-user>.github.io/<slug>-support/privacy.html`.
+Apple requires the Support URL to lead to [actual contact information](https://developer.apple.com/help/app-store-connect/reference/platform-version-information) and to include [an easy way to contact you](https://developer.apple.com/app-store/review/guidelines/) (guideline 1.5). The generated support page shows your contact email.
 
-### Does it work for Google Play?
+### Do I need a privacy policy if my app collects no data?
 
-Yes. You can use the published privacy policy URL in Google Play. Review the policy to make sure it accurately describes your app.
+Yes. Apple requires a [privacy policy URL for all apps](https://developer.apple.com/help/app-store-connect/reference/app-privacy), and Google Play requires a [privacy policy](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en) even if your app accesses no personal and sensitive user data. Both stores also want the policy reachable inside the app, so link to it there as well.
 
-### Can I run it again to update the pages?
+### Can I host the pages on GitHub Pages?
 
-Yes. Running the script again with the same slug reuses the existing repository and GitHub Pages site. Only changed files are updated.
+Yes. The script publishes both pages from a public GitHub repository. Google Play requires an active, publicly accessible, non-geofenced URL that is not a PDF; the script publishes the policy as a public web page, `privacy.html`.
 
-### Can I use my own wording?
+### Do I need a custom domain?
 
-Yes. Edit the bundled Markdown templates or provide your own templates using `--templates DIR`.
+No. The pages work at their `github.io` address. The script does not set up a custom domain, but you can add one later in the repository's GitHub Pages settings.
 
-### Does it need any Python packages?
+### Can support and privacy policy share one URL?
 
-No. The script uses only the Python standard library (Python 3.7 or later).
-
-### Can I preview the pages without a GitHub account?
-
-Yes. Use `--out DIR` to generate both Markdown files locally without a GitHub token or API calls.
-
-### Can I use a custom domain?
-
-Yes. The script does not create a custom domain, but you can add one later in the repository's GitHub Pages settings.
+The script gives each page its own URL, and the support page links to the privacy policy.
 
 ## Testing
 

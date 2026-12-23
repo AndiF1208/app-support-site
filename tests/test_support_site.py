@@ -88,6 +88,13 @@ class TokenTest(unittest.TestCase):
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": " ghp_x "}):
             self.assertEqual(support_site.token(), "ghp_x")
 
+    def test_gh_token_requested_for_github_com(self):
+        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}), \
+                mock.patch.object(support_site.subprocess, "run") as run:
+            run.return_value.stdout = "ghp_x\n"
+            self.assertEqual(support_site.token(), "ghp_x")
+        self.assertIn("--hostname github.com", " ".join(run.call_args.args[0]))
+
 
 class MainFlowTest(unittest.TestCase):
     def test_new_repo(self):
