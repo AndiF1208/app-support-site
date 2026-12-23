@@ -60,7 +60,7 @@ def run_main(gh, argv=ARGS):
 
 
 def contents(path):
-    return ("GET", f"/repos/me/demo-support/contents/{path}")
+    return ("GET", f"/repos/me/demo-support/contents/{path}?ref=c0")
 
 
 class RenderTest(unittest.TestCase):
@@ -226,10 +226,12 @@ class MainFlowTest(unittest.TestCase):
 
     def test_branch_name_is_url_encoded(self):
         ref = f"{GIT}/ref/heads/release/a%2Bb"
-        gh = FakeGitHub({**EXISTING, ("GET", ref): (200, {"object": {"sha": "c0"}})})
-        with redirect_stdout(io.StringIO()):
-            support_site.publish(gh, "me", "demo-support", "release/a+b", {"a.md": "x"})
-        self.assertEqual(gh.calls[-1][1], f"{GIT}/refs/heads/release/a%2Bb")
+        gh = FakeGitHub({**EXISTING, ("GET", ref): (200, {"object": {"sha": "c0"}}),
+                         ("GET", "/repos/me/demo-support"): (200, {"default_branch": "release/a+b"}),
+                         ("GET", "/repos/me/demo-support/pages"): (404, None)})
+        run_main(gh, ARGS + ["--update"])
+        self.assertIn(("GET", ref, None), gh.calls)
+        self.assertEqual(gh.writes()[-2][1], f"{GIT}/refs/heads/release/a%2Bb")
 
     def test_private_repo_refused_before_writes(self):
         gh = FakeGitHub({("GET", "/user"): (200, {"login": "me"}),
@@ -255,8 +257,8 @@ class MainFlowTest(unittest.TestCase):
              lambda gh: support_site.ensure_repo(gh, "me", "r", "Demo", "x", True)),
             ({("GET", "/repos/me/r/pages"): (403, {"message": "no"})},
              lambda gh: support_site.check_pages(gh, "me", "r", "main")),
-            ({("GET", "/repos/me/r/git/ref/heads/main"): (502, "<html>bad gateway</html>")},
-             lambda gh: support_site.publish(gh, "me", "r", "main", {"a.md": "x"})),
+            ({**EXISTING, ("GET", f"{GIT}/ref/heads/main"): (502, "<html>bad gateway</html>")},
+             lambda gh: run_main(gh, ARGS + ["--update"])),
         ]
         for answers, step in cases:
             gh = FakeGitHub(answers)
@@ -268,9 +270,7 @@ class MainFlowTest(unittest.TestCase):
     def test_root_conflicts_refused_before_writes(self):
         for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown",
                      ".nojekyll", "_config.yml"):
-            gh = FakeGitHub({("GET", "/user"): (200, {"login": "me"}),
-                             ("GET", "/repos/me/demo-support"): (200, {"default_branch": "main"}),
-                             contents(name): (200, {"sha": "x"})})
+            gh = FakeGitHub({**EXISTING, contents(name): (200, {"sha": "x"})})
             with self.assertRaises(SystemExit) as e:
                 run_main(gh, ARGS + ["--update"])
             self.assertIn(name, str(e.exception))
@@ -305,10 +305,50 @@ class MainFlowTest(unittest.TestCase):
                             self.assertEqual(support_site.main(ARGS + ["--update"]), 0)
                             self.assertIn(("PATCH", f"{GIT}/refs/heads/main"), calls)
 
+    def test_page_folder_added_after_check_refuses_ref_update(self):
+        for name in PAGES:
+            with self.subTest(name=name):
+                gh = FakeGitHub({**EXISTING,
+                                 ("GET", "/repos/me/demo-support/pages"): (404, None),
+                                 ("GET", f"{GIT}/commits/c2"): (200, {"tree": {"sha": "t2"}})})
+                branch = {"head": "c0", "files": {}}
+                call = gh.call
+
+                def raced_call(method, path, body=None):
+                    result = call(method, path, body)
+                    if (method, path) == ("GET", f"{GIT}/ref/heads/main"):
+                        return 200, {"object": {"sha": branch["head"]}}
+                    if (method, path) == contents("privacy.md"):
+                        branch["head"] = "c2"
+                        branch["files"] = {name + "/child.md": "keep me"}
+                    if (method, path) == ("PATCH", f"{GIT}/refs/heads/main"):
+                        commit = next(b for m, p, b in gh.calls if (m, p) == ("POST", f"{GIT}/commits"))
+                        if not body.get("force") and commit["parents"] != [branch["head"]]:
+                            return 422, {"message": "Update is not a fast forward"}
+                        branch["head"] = body["sha"]
+                        branch["files"] = dict.fromkeys(PAGES, "generated")
+                    return result
+
+                with mock.patch.object(gh, "call", side_effect=raced_call), self.assertRaises(SystemExit) as e:
+                    run_main(gh, ARGS + ["--update"])
+                self.assertIn("HTTP 422", str(e.exception))
+                self.assertEqual(branch, {"head": "c2", "files": {name + "/child.md": "keep me"}})
+                head_call = ("GET", f"{GIT}/ref/heads/main", None)
+                self.assertEqual(gh.calls.count(head_call), 1)
+                checks = [(m, p) for m, p, _ in gh.calls if "/contents/" in p]
+                self.assertEqual(len(checks), 10)
+                self.assertTrue(all(p.endswith("?ref=c0") for _, p in checks))
+                self.assertLess(gh.calls.index(head_call), gh.calls.index((*checks[0], None)))
+                writes = gh.writes()
+                self.assertEqual(writes[0][2]["base_tree"], "t0")
+                self.assertEqual(writes[1][2]["parents"], ["c0"])
+                self.assertEqual(writes[-1], ("PATCH", f"{GIT}/refs/heads/main", {"sha": "c1"}))
+                self.assertEqual(gh.calls[-1], writes[-1])
+
     def test_redirect_on_write_is_failure_and_token_redacted(self):
         gh = FakeGitHub({**EXISTING, ("POST", f"{GIT}/trees"): (307, {"echo": "Bearer secret-token"})})
         with self.assertRaises(SystemExit) as e, redirect_stdout(io.StringIO()) as out:
-            support_site.publish(gh, "me", "demo-support", "main", {"a.md": "x"})
+            support_site.publish(gh, "me", "demo-support", "main", {"a.md": "x"}, "c0")
         self.assertIn("HTTP 307", str(e.exception))
         self.assertNotIn("secret-token", str(e.exception))
         self.assertNotIn("published", out.getvalue())
@@ -337,7 +377,7 @@ class MainFlowTest(unittest.TestCase):
     def test_202_is_not_success(self):
         gh = FakeGitHub({**EXISTING, ("PATCH", f"{GIT}/refs/heads/main"): (202, {})})
         with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()) as out:
-            support_site.publish(gh, "me", "demo-support", "main", {"a.md": "x"})
+            support_site.publish(gh, "me", "demo-support", "main", {"a.md": "x"}, "c0")
         self.assertNotIn("published", out.getvalue())
 
     def test_token_redacted_before_truncation(self):

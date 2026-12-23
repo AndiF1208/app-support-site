@@ -139,11 +139,11 @@ def check_pages(gh: GitHub, owner: str, repo: str, branch: str):
     return out
 
 
-def check_root(gh: GitHub, owner: str, repo: str) -> None:
+def check_root(gh: GitHub, owner: str, repo: str, parent: str) -> None:
     """Refuse files that would stop README.md becoming the home page or privacy.md becoming privacy.html."""
     for name in ("index.html", "index.htm", "index.md", "index.markdown", "privacy.html", "privacy.markdown",
                  ".nojekyll", "_config.yml") + PAGES:
-        status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}")
+        status, out = gh.call("GET", f"/repos/{owner}/{repo}/contents/{name}?ref={parent}")
         if status == 200 and name not in PAGES:
             raise SystemExit(f"{owner}/{repo} has {name} in its root, which conflicts with the generated pages; "
                              "remove it first.")
@@ -151,11 +151,10 @@ def check_root(gh: GitHub, owner: str, repo: str) -> None:
             gh.fail("GET", f"contents/{name}", status, out)
 
 
-def publish(gh: GitHub, owner: str, repo: str, branch: str, pages: dict) -> None:
+def publish(gh: GitHub, owner: str, repo: str, branch: str, pages: dict, parent: str) -> None:
     """Put all pages into one commit, so a failure publishes none of them; unchanged pages make no commit."""
     git = f"/repos/{owner}/{repo}/git"
     ref = urllib.parse.quote(branch)
-    parent = gh.must("GET", f"{git}/ref/heads/{ref}")["object"]["sha"]
     current = gh.must("GET", f"{git}/commits/{parent}")["tree"]["sha"]
     tree = gh.must("POST", f"{git}/trees", {"base_tree": current, "tree": [
         {"path": name, "mode": "100644", "type": "blob", "content": text} for name, text in pages.items()]})["sha"]
@@ -210,8 +209,9 @@ def main(argv=None) -> int:
     print(f"== {a.app_name}: {owner}/{repo} ==")
     branch = ensure_repo(gh, owner, repo, a.app_name, site, a.update)["default_branch"]
     pages_site = check_pages(gh, owner, repo, branch)  # checks run before the commit, so a conflict changes nothing
-    check_root(gh, owner, repo)
-    publish(gh, owner, repo, branch, pages)
+    parent = gh.must("GET", f"/repos/{owner}/{repo}/git/ref/heads/{urllib.parse.quote(branch)}")["object"]["sha"]
+    check_root(gh, owner, repo, parent)
+    publish(gh, owner, repo, branch, pages, parent)
     if pages_site:
         print("  GitHub Pages already enabled")
     else:
